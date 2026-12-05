@@ -10,7 +10,7 @@
  * Path derivation mirrors the `session-persistence-jsonl` backend
  * (`projectKey` / `encodeSegment`) so the relocated artifact lands exactly
  * where the backend looks for it after the registry's membership changed.
- * @module @local/session-mover/move
+ * @module @local/session-relocator/move
  */
 
 import { constants, zstdCompressSync, zstdDecompressSync } from 'node:zlib'

@@ -48,11 +48,11 @@ const manifest = [
 const ctx = {
   get(key) {
     if (key === 'locale') return undefined
-    if (key === 'remote.sessionMover') {
+    if (key === 'remote.sessionRelocator') {
       return {
         inspect: async () => ({ ok: true, value: { sessionId: 's-target', live: state.live, workspaceId: 'ws-default' } }),
         move: async request => {
-          if (state.fail) return { ok: false, error: { message: 'session-mover/session-live: open' } }
+          if (state.fail) return { ok: false, error: { message: 'session-relocator/session-live: open' } }
           state.moved.push(request)
           return { ok: true, value: state.deferred ? { deferred: true } : {} }
         },

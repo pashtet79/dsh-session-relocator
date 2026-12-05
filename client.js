@@ -1,7 +1,7 @@
 /**
- * Client half of the session-mover bundle.
+ * Client half of the session-relocator bundle.
  *
- * Two entry points share one Host operation (`sessionMover/move`):
+ * Two entry points share one Host operation (`sessionRelocator/move`):
  *
  * 1. The Session context menu offers every other workspace as a submenu
  *    destination; an open Session explains itself instead of failing.
@@ -13,16 +13,16 @@
  * it mirrors the produced descriptor shape (strict codecs, one JSON wire
  * parameter named `request`) and is mounted on the shared Client Remote
  * service.
- * @module dsh-session-mover/client
+ * @module dsh-session-relocator/client
  */
 
 window.__ModuleLoader__.load({
-  id: 'dsh-session-mover',
+  id: 'dsh-session-relocator',
   factory(require) {
     const React = require('react')
 
     /** Locale namespace owned by this bundle. */
-    const LOCALE_NS = 'session-mover'
+    const LOCALE_NS = 'session-relocator'
 
     /** Display strings; the Client locale service overrides these when it has the namespace. */
     const DICT = {
@@ -70,11 +70,11 @@ window.__ModuleLoader__.load({
       },
     })
 
-    /** Descriptor for `sessionMover/move`. */
+    /** Descriptor for `sessionRelocator/move`. */
     const moveDescriptor = {
-      id: 'sessionMover/move',
-      service: 'sessionMover',
-      namespace: 'sessionMover',
+      id: 'sessionRelocator/move',
+      service: 'sessionRelocator',
+      namespace: 'sessionRelocator',
       method: 'move',
       invocation: { kind: 'direct' },
       parameters: [
@@ -82,19 +82,19 @@ window.__ModuleLoader__.load({
           name: 'request',
           wire: 'request',
           source: 'json',
-          codec: codec('dsh-session-mover/types#MoveRequest', () => (z === undefined
+          codec: codec('dsh-session-relocator/types#MoveRequest', () => (z === undefined
             ? { parse: value => value }
             : z.object({ sessionId: z.string(), targetWorkspaceId: z.string() }))),
         },
       ],
-      result: codec('dsh-session-mover/types#MoveValue', () => (z === undefined ? { parse: value => value } : z.any())),
+      result: codec('dsh-session-relocator/types#MoveValue', () => (z === undefined ? { parse: value => value } : z.any())),
     }
 
-    /** Descriptor for `sessionMover/inspect` (open-session precheck). */
+    /** Descriptor for `sessionRelocator/inspect` (open-session precheck). */
     const inspectDescriptor = {
-      id: 'sessionMover/inspect',
-      service: 'sessionMover',
-      namespace: 'sessionMover',
+      id: 'sessionRelocator/inspect',
+      service: 'sessionRelocator',
+      namespace: 'sessionRelocator',
       method: 'inspect',
       invocation: { kind: 'direct' },
       parameters: [
@@ -102,12 +102,12 @@ window.__ModuleLoader__.load({
           name: 'request',
           wire: 'request',
           source: 'json',
-          codec: codec('dsh-session-mover/types#InspectRequest', () => (z === undefined
+          codec: codec('dsh-session-relocator/types#InspectRequest', () => (z === undefined
             ? { parse: value => value }
             : z.object({ sessionId: z.string() }))),
         },
       ],
-      result: codec('dsh-session-mover/types#InspectValue', () => (z === undefined ? { parse: value => value } : z.any())),
+      result: codec('dsh-session-relocator/types#InspectValue', () => (z === undefined ? { parse: value => value } : z.any())),
     }
 
     return {
@@ -119,7 +119,7 @@ window.__ModuleLoader__.load({
           const locale = ctx.get('locale')
           if (locale !== undefined) {
             try {
-              ctx.effect(() => locale.register(LOCALE_NS, { ru: DICT.ru, en: DICT.en }), 'session-mover: locale')
+              ctx.effect(() => locale.register(LOCALE_NS, { ru: DICT.ru, en: DICT.en }), 'session-relocator: locale')
             } catch {
               // A language pack may already own this namespace; binding still works.
             }
@@ -140,13 +140,13 @@ window.__ModuleLoader__.load({
 
         // 2. Mount the Remote endpoints both entry points call.
         ctx.effect(() => ctx.remote.$mount({
-          package: 'dsh-session-mover',
+          package: 'dsh-session-relocator',
           descriptors: [moveDescriptor, inspectDescriptor],
-        }), 'session-mover: remote mount')
+        }), 'session-relocator: remote mount')
 
         /** Resolve the mounted namespace lazily: the mount settles after apply. */
         const endpoint = () => {
-          const remote = ctx.get('remote.sessionMover') ?? ctx.remote?.sessionMover
+          const remote = ctx.get('remote.sessionRelocator') ?? ctx.remote?.sessionRelocator
           return remote !== undefined && typeof remote.move === 'function' ? remote : undefined
         }
 
@@ -159,10 +159,10 @@ window.__ModuleLoader__.load({
         /** Move one session and reject with the Host reason on failure; resolves with the Host value. */
         const performMove = async (sessionId, targetWorkspaceId) => {
           const remote = endpoint()
-          if (remote === undefined) throw new Error('session-mover: the Host endpoint is not mounted')
+          if (remote === undefined) throw new Error('session-relocator: the Host endpoint is not mounted')
           const result = await remote.move({ sessionId, targetWorkspaceId })
           if (result === null || typeof result !== 'object' || result.ok !== true) {
-            throw new Error(`session-mover: ${String(result?.error?.message ?? 'move failed')}`)
+            throw new Error(`session-relocator: ${String(result?.error?.message ?? 'move failed')}`)
           }
           return result.value !== null && typeof result.value === 'object' ? result.value : {}
         }
@@ -171,7 +171,7 @@ window.__ModuleLoader__.load({
         // session is accepted too — the Host records the move and applies it
         // at the next start, and the returned `deferred` flag explains that.
         ctx.effect(() => ctx.contextMenus.register({
-          id: 'session-mover.move',
+          id: 'session-relocator.move',
           target: 'session',
           order: 350,
           observe: () => [ctx.workspaces.list],
@@ -198,7 +198,7 @@ window.__ModuleLoader__.load({
               })),
             }]
           },
-        }), 'session-mover: session menu')
+        }), 'session-relocator: session menu')
 
         // 4. Drag state shared by the row handle and the floating destination bar.
         // `useSyncExternalStore` compares snapshots by identity, so the state is
@@ -373,24 +373,24 @@ window.__ModuleLoader__.load({
         try {
           ctx.effect(() => ctx.slots.inject('sidebar.session.row.leading', () => ctx.slots.register({
             name: 'sidebar.session.row.leading',
-            id: 'session-mover.grip',
+            id: 'session-relocator.grip',
             order: 900,
-          }, RowGrip)), 'session-mover: row grip')
+          }, RowGrip)), 'session-relocator: row grip')
         } catch (error) {
-          console.warn('session-mover: the drag handle seat is unavailable', error)
+          console.warn('session-relocator: the drag handle seat is unavailable', error)
         }
 
         try {
           ctx.effect(() => ctx.slots.inject('shell.overlay', () => ctx.slots.register({
             name: 'shell.overlay',
-            id: 'session-mover.drag-overlay',
-          }, DragOverlay)), 'session-mover: drag overlay')
+            id: 'session-relocator.drag-overlay',
+          }, DragOverlay)), 'session-relocator: drag overlay')
         } catch (error) {
-          console.warn('session-mover: the drag overlay is unavailable', error)
+          console.warn('session-relocator: the drag overlay is unavailable', error)
         }
 
         // Releasing the gesture listeners when the plugin unloads.
-        ctx.effect(() => () => { if (release !== null) { release(); release = null } }, 'session-mover: drag cleanup')
+        ctx.effect(() => () => { if (release !== null) { release(); release = null } }, 'session-relocator: drag cleanup')
       },
     }
   },

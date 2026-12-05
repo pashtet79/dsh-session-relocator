@@ -1,6 +1,6 @@
 {
-  "name": "dsh-session-mover",
-  "version": "0.2.1",
+  "name": "dsh-session-relocator",
+  "version": "0.3.0",
   "type": "module",
   "description": "Moves a closed DeepSeek Harness chat between workspaces from the session tree: context-menu entry and drag-and-drop.",
   "keywords": [
@@ -13,13 +13,13 @@
   ],
   "author": "Pavel Kuzma (pashtet79)",
   "license": "MIT",
-  "homepage": "https://github.com/pashtet79/dsh-session-mover#readme",
+  "homepage": "https://github.com/pashtet79/dsh-session-relocator#readme",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/pashtet79/dsh-session-mover.git"
+    "url": "git+https://github.com/pashtet79/dsh-session-relocator.git"
   },
   "bugs": {
-    "url": "https://github.com/pashtet79/dsh-session-mover/issues"
+    "url": "https://github.com/pashtet79/dsh-session-relocator/issues"
   },
   "exports": {
     ".": "./index.js",

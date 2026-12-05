@@ -1,8 +1,8 @@
 /**
- * Host half of the session-mover bundle: relocates one closed Session log
+ * Host half of the session-relocator bundle: relocates one closed Session log
  * from its current workspace directory into another registered workspace.
  *
- * The operation is exposed as a Typert Remote method (`sessionMover/move`)
+ * The operation is exposed as a Typert Remote method (`sessionRelocator/move`)
  * discovered by the Gateway's source-mode reflection, so the Web UI calls it
  * through the ordinary Remote carrier. The Session log stays the source of
  * truth: only the header frame's `cwd` changes, every event frame keeps its
@@ -12,7 +12,7 @@
  * A Session that is still running in this process (open in the UI) is
  * refused: its writer holds the old artifact open, so relocating it would
  * race the next append. Close the chat (or restart DSH) and repeat.
- * @module @local/session-mover
+ * @module @local/session-relocator
  */
 
 import fs from 'node:fs'
@@ -22,31 +22,31 @@ import { TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 
 import { logPathFor, readLogHeader, rewriteHeaderCwd, splitLogPath } from './move.js'
 
-export const name = 'session-mover'
+export const name = 'session-relocator'
 
 /** Failure carrying a stable code for diagnostics. */
-class SessionMoverError extends Error {
+class SessionRelocatorError extends Error {
   /**
    * @param {string} reason - short machine-readable cause.
    * @param {string} message - human-readable explanation.
    */
   constructor(reason, message) {
     super(message)
-    this.name = 'SessionMoverError'
-    this.code = `session-mover/${reason}`
+    this.name = 'SessionRelocatorError'
+    this.code = `session-relocator/${reason}`
   }
 }
 
 /**
- * Host service owning the move. Registered under the `sessionMover` service
+ * Host service owning the move. Registered under the `sessionRelocator` service
  * key with the same wire namespace.
  */
-class SessionMoverService extends TypertRemoteService {
+class SessionRelocatorService extends TypertRemoteService {
   /**
    * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
    */
   constructor(ctx) {
-    super(ctx, 'sessionMover', { namespace: 'sessionMover' })
+    super(ctx, 'sessionRelocator', { namespace: 'sessionRelocator' })
   }
 
   /**
@@ -56,7 +56,7 @@ class SessionMoverService extends TypertRemoteService {
    * (the Gateway reads parameter names from the method text): `request`.
    * @param {{ sessionId?: unknown, targetWorkspaceId?: unknown }} request - move request.
    * @returns {Promise<{ sessionId: string, workspace: { id: string, title: string, path: string } }>}
-   * @throws {SessionMoverError} when the session or workspace is unknown, the
+   * @throws {SessionRelocatorError} when the session or workspace is unknown, the
    *   session is open in this process, or the transfer cannot be completed.
    */
   async move(request) {
@@ -107,12 +107,12 @@ class SessionMoverService extends TypertRemoteService {
    */
   async performMove(sessionId, targetWorkspaceId, options = {}) {
     if (sessionId === '' || targetWorkspaceId === '') {
-      throw new SessionMoverError('arguments-invalid', 'move needs a sessionId and a targetWorkspaceId')
+      throw new SessionRelocatorError('arguments-invalid', 'move needs a sessionId and a targetWorkspaceId')
     }
 
     const registry = this.ctx.get('workspaceRegistry')
     if (registry === undefined || typeof registry.get !== 'function' || !(registry.entities instanceof Map)) {
-      throw new SessionMoverError('registry-unavailable', 'the workspace registry is not active')
+      throw new SessionRelocatorError('registry-unavailable', 'the workspace registry is not active')
     }
 
     // 1. Locate the session's current workspace through the membership mirror.
@@ -125,18 +125,18 @@ class SessionMoverService extends TypertRemoteService {
       }
     }
     if (source === undefined) {
-      throw new SessionMoverError('session-not-found', `session '${sessionId}' is not attached to any workspace`)
+      throw new SessionRelocatorError('session-not-found', `session '${sessionId}' is not attached to any workspace`)
     }
 
     // 2. The destination must be a different registered workspace.
     const target = registry.get(targetWorkspaceId)
     if (target === undefined) {
-      throw new SessionMoverError('workspace-not-found', `workspace '${targetWorkspaceId}' does not exist`)
+      throw new SessionRelocatorError('workspace-not-found', `workspace '${targetWorkspaceId}' does not exist`)
     }
     const sourcePath = source.record.path
     const targetPath = target.record.path
     if (target.id === source.id || targetPath === sourcePath) {
-      throw new SessionMoverError('same-workspace', `session '${sessionId}' already belongs to this workspace`)
+      throw new SessionRelocatorError('same-workspace', `session '${sessionId}' already belongs to this workspace`)
     }
 
     // 3. A session whose writer still holds the artifact open cannot be
@@ -159,7 +159,7 @@ class SessionMoverService extends TypertRemoteService {
           },
         }
       }
-      throw new SessionMoverError(
+      throw new SessionRelocatorError(
         'session-live',
         `session '${sessionId}' is open in this process; restart DSH to apply the move`,
       )
@@ -169,17 +169,17 @@ class SessionMoverService extends TypertRemoteService {
     const header = await registry.readSessionHeader(sessionId)
     const persistence = this.ctx.get('sessionPersistence')
     if (persistence === undefined || typeof persistence.list !== 'function') {
-      throw new SessionMoverError('persistence-unavailable', 'the session persistence backend is not active')
+      throw new SessionRelocatorError('persistence-unavailable', 'the session persistence backend is not active')
     }
     // `registry.sessionPaths` maps a session to its canonical cwd, not to its
     // artifact: the backend's snapshot `location` is the log path.
     const stored = (await persistence.list()).find(snapshot => snapshot?.header?.id === sessionId)
     const storedPath = stored?.location?.path
     if (typeof storedPath !== 'string' || storedPath === '') {
-      throw new SessionMoverError('log-path-unknown', `the persistence backend exposes no log artifact for session '${sessionId}'`)
+      throw new SessionRelocatorError('log-path-unknown', `the persistence backend exposes no log artifact for session '${sessionId}'`)
     }
     if (header.cwd !== sourcePath) {
-      throw new SessionMoverError(
+      throw new SessionRelocatorError(
         'header-mismatch',
         `session '${sessionId}' stores cwd '${String(header.cwd)}' but its workspace is '${sourcePath}'`,
       )
@@ -197,13 +197,13 @@ class SessionMoverService extends TypertRemoteService {
     try {
       const verified = readLogHeader(await fs.promises.readFile(stagedPath))
       if (verified.header.id !== sessionId || verified.header.cwd !== targetPath) {
-        throw new SessionMoverError('verification-failed', `relocated log of session '${sessionId}' does not verify`)
+        throw new SessionRelocatorError('verification-failed', `relocated log of session '${sessionId}' does not verify`)
       }
       await fs.promises.rename(stagedPath, nextPath)
     } catch (error) {
       await fs.promises.rm(stagedPath, { force: true })
-      if (error instanceof SessionMoverError) throw error
-      throw new SessionMoverError('write-failed', `cannot write the relocated log: ${describe(error)}`)
+      if (error instanceof SessionRelocatorError) throw error
+      throw new SessionRelocatorError('write-failed', `cannot write the relocated log: ${describe(error)}`)
     }
 
     // 6. Switch the registry mirrors, then transfer membership.
@@ -226,8 +226,8 @@ class SessionMoverService extends TypertRemoteService {
       else registry.sessionPaths.delete(sessionId)
       await fs.promises.rm(nextPath, { force: true }).catch(() => {})
       await source.attachSession(sessionId).catch(() => {})
-      if (error instanceof SessionMoverError) throw error
-      throw new SessionMoverError('transfer-failed', `workspace membership transfer failed: ${describe(error)}`)
+      if (error instanceof SessionRelocatorError) throw error
+      throw new SessionRelocatorError('transfer-failed', `workspace membership transfer failed: ${describe(error)}`)
     }
 
     // 7. The old artifact is superseded; remove it and prune its empty directory.
@@ -237,7 +237,7 @@ class SessionMoverService extends TypertRemoteService {
       await pruneEmptyDirectory(path.dirname(storedPath))
     } catch (error) {
       warning = `the superseded log could not be removed: ${describe(error)}`
-      this.ctx.logger?.warn?.(`session-mover: ${warning}`)
+      this.ctx.logger?.warn?.(`session-relocator: ${warning}`)
     }
 
     const record = target.record
@@ -261,7 +261,7 @@ class SessionMoverService extends TypertRemoteService {
   async recordPending(sessionId, targetWorkspaceId) {
     const persistence = this.ctx.get('sessionPersistence')
     if (persistence === undefined || typeof persistence.root !== 'string') {
-      throw new SessionMoverError('persistence-unavailable', 'the session persistence backend is not active')
+      throw new SessionRelocatorError('persistence-unavailable', 'the session persistence backend is not active')
     }
     const entries = await readPending(persistence)
     const next = entries.filter(entry => entry.sessionId !== sessionId)
@@ -290,7 +290,7 @@ class SessionMoverService extends TypertRemoteService {
       return registry?.entities instanceof Map && registry.entities.size > 0
     }, 20000)
     if (!ready) {
-      this.ctx.logger?.warn?.('session-mover: workspace registry is not ready; deferred moves kept for the next start')
+      this.ctx.logger?.warn?.('session-relocator: workspace registry is not ready; deferred moves kept for the next start')
       return
     }
 
@@ -305,9 +305,9 @@ class SessionMoverService extends TypertRemoteService {
         } catch (error) {
           failure = error
           const code = typeof error?.code === 'string' ? error.code : ''
-          const transient = code === 'session-mover/session-not-found'
-            || code === 'session-mover/registry-unavailable'
-            || code === 'session-mover/persistence-unavailable'
+          const transient = code === 'session-relocator/session-not-found'
+            || code === 'session-relocator/registry-unavailable'
+            || code === 'session-relocator/persistence-unavailable'
           if (attempt === 0 && transient) await sleep(1500)
           else break
         }
@@ -317,20 +317,20 @@ class SessionMoverService extends TypertRemoteService {
         continue
       }
       const code = typeof failure?.code === 'string' ? failure.code : ''
-      if (code === 'session-mover/session-live') {
+      if (code === 'session-relocator/session-live') {
         keep.push(entry)
         sweepLog(persistence, { event: 'kept-live', sessionId: entry.sessionId })
         continue
       }
-      if (code === 'session-mover/session-not-found'
-        || code === 'session-mover/workspace-not-found'
-        || code === 'session-mover/same-workspace') {
+      if (code === 'session-relocator/session-not-found'
+        || code === 'session-relocator/workspace-not-found'
+        || code === 'session-relocator/same-workspace') {
         sweepLog(persistence, { event: 'dropped', sessionId: entry.sessionId, code })
         continue
       }
       keep.push(entry)
       sweepLog(persistence, { event: 'kept', sessionId: entry.sessionId, code, message: describe(failure) })
-      this.ctx.logger?.warn?.(`session-mover: deferred move for ${entry.sessionId} kept: ${describe(failure)}`)
+      this.ctx.logger?.warn?.(`session-relocator: deferred move for ${entry.sessionId} kept: ${describe(failure)}`)
     }
     await writePending(persistence, keep)
   }
@@ -342,7 +342,7 @@ class SessionMoverService extends TypertRemoteService {
  * @returns {string}
  */
 function pendingFile(persistence) {
-  return path.join(path.dirname(persistence.root), 'session-mover', 'pending.json')
+  return path.join(path.dirname(persistence.root), 'session-relocator', 'pending.json')
 }
 
 /**
@@ -442,7 +442,7 @@ function describe(error) {
 // Hand-written equivalent of the `@Remote` method marker: this bundle ships
 // plain ESM (no decorator transform), so the marker protocol the Gateway reads
 // is declared directly on the prototype.
-Object.defineProperty(SessionMoverService.prototype, '@deepseek-ai/dsh-typert-protocol/remote-methods', {
+Object.defineProperty(SessionRelocatorService.prototype, '@deepseek-ai/dsh-typert-protocol/remote-methods', {
   value: Object.freeze({
     version: 1,
     methods: Object.freeze([
@@ -459,9 +459,9 @@ Object.defineProperty(SessionMoverService.prototype, '@deepseek-ai/dsh-typert-pr
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
  */
 export function apply(ctx) {
-  const service = new SessionMoverService(ctx)
+  const service = new SessionRelocatorService(ctx)
   // Startup sweep for deferred moves: wait past the composition's own startup
   // so the workspace registry and persistence are ready.
   const sweep = setTimeout(() => { void service.applyPending().catch(() => {}) }, 3000)
-  ctx.effect(() => () => { clearTimeout(sweep) }, 'session-mover: deferred sweep')
+  ctx.effect(() => () => { clearTimeout(sweep) }, 'session-relocator: deferred sweep')
 }
