@@ -4,11 +4,7 @@
 
 Перенос чатов (сессий) между рабочими областями в [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) прямо из дерева сессий: пункт контекстного меню и перетаскивание.
 
-<p>
-  <img alt="license MIT" src="https://img.shields.io/badge/license-MIT-blue">
-  <img alt="node >=22" src="https://img.shields.io/badge/node-%3E%3D22-3c873a">
-  <img alt="dsh plugin" src="https://img.shields.io/badge/dsh-plugin-4d6bfe">
-</p>
+![license MIT](https://img.shields.io/badge/license-MIT-blue) ![node 22+](https://img.shields.io/badge/node-%3E%3D22-3c873a) ![dsh plugin](https://img.shields.io/badge/dsh-plugin-4d6bfe)
 
 ## Зачем
 
