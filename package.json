@@ -1,0 +1,65 @@
+{
+  "name": "dsh-session-mover",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Moves a closed DeepSeek Harness chat between workspaces from the session tree: context-menu entry and drag-and-drop.",
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "dsh-plugin",
+    "workspace",
+    "sessions",
+    "drag-and-drop"
+  ],
+  "author": "Pavel Kuzma (pashtet79)",
+  "license": "MIT",
+  "homepage": "https://github.com/pashtet79/dsh-session-mover#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pashtet79/dsh-session-mover.git"
+  },
+  "bugs": {
+    "url": "https://github.com/pashtet79/dsh-session-mover/issues"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": [
+    "index.js",
+    "move.js",
+    "client.js",
+    "cordis.patch.yml",
+    "locale/*.json",
+    "docs",
+    "test",
+    "icon.svg"
+  ],
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-context-menu",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-api-gateway",
+        "@deepseek-ai/dsh-api-workspace-controller"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh-typert-protocol": "0.2.2-rc.5"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "~4.1.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

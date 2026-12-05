@@ -1,0 +1,10 @@
+{
+  "meta": {
+    "title": "Move sessions between workspaces",
+    "description": "Adds a \"Move to workspace\" session context-menu entry: moves a closed session into another workspace by rewriting the log header cwd, relocating the session file, and transferring the session to the target workspace.",
+    "detail": "docs/DETAIL.md"
+  },
+  "moveTo": "Move to workspace",
+  "openSession": "Session is open — switch to another chat",
+  "failure": "Could not move the session. If it is open, close it (switch to another chat) and try again."
+}
