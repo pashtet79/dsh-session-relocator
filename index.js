@@ -272,10 +272,11 @@ class SessionMoverService extends TypertRemoteService {
   /**
    * Apply moves recorded while their session was open in a previous run.
    *
-   * Called by the startup sweep: at that point no session is live, so the
-   * ordinary relocation path runs. Entries that still cannot move (a session
-   * opened again within the sweep window, or a missing workspace the user may
-   * restore) are kept for the next start.
+   * Called by the startup sweep. The workspace registry bootstraps
+   * asynchronously, so the sweep first waits until it holds entities — running
+   * earlier would see no workspace and discard the journal. Entries that still
+   * cannot move (a session opened again within the sweep window, or a missing
+   * workspace the user may restore) are kept for the next start.
    * @returns {Promise<void>}
    */
   async applyPending() {
@@ -283,19 +284,53 @@ class SessionMoverService extends TypertRemoteService {
     if (persistence === undefined || typeof persistence.root !== 'string') return
     const entries = await readPending(persistence)
     if (entries.length === 0) return
+
+    const ready = await pollUntil(() => {
+      const registry = this.ctx.get('workspaceRegistry')
+      return registry?.entities instanceof Map && registry.entities.size > 0
+    }, 20000)
+    if (!ready) {
+      this.ctx.logger?.warn?.('session-mover: workspace registry is not ready; deferred moves kept for the next start')
+      return
+    }
+
     const keep = []
     for (const entry of entries) {
-      try {
-        await this.performMove(entry.sessionId, entry.targetWorkspaceId, { deferIfLive: false })
-      } catch (error) {
-        const code = typeof error?.code === 'string' ? error.code : ''
-        // Drop entries that can never apply; keep transient ones for the next start.
-        if (code === 'session-mover/session-not-found'
-          || code === 'session-mover/workspace-not-found'
-          || code === 'session-mover/same-workspace') continue
-        keep.push(entry)
-        this.ctx.logger?.warn?.(`session-mover: pending move for ${entry.sessionId} kept: ${describe(error)}`)
+      let failure
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          await this.performMove(entry.sessionId, entry.targetWorkspaceId, { deferIfLive: false })
+          failure = undefined
+          break
+        } catch (error) {
+          failure = error
+          const code = typeof error?.code === 'string' ? error.code : ''
+          const transient = code === 'session-mover/session-not-found'
+            || code === 'session-mover/registry-unavailable'
+            || code === 'session-mover/persistence-unavailable'
+          if (attempt === 0 && transient) await sleep(1500)
+          else break
+        }
       }
+      if (failure === undefined) {
+        sweepLog(persistence, { event: 'applied', sessionId: entry.sessionId })
+        continue
+      }
+      const code = typeof failure?.code === 'string' ? failure.code : ''
+      if (code === 'session-mover/session-live') {
+        keep.push(entry)
+        sweepLog(persistence, { event: 'kept-live', sessionId: entry.sessionId })
+        continue
+      }
+      if (code === 'session-mover/session-not-found'
+        || code === 'session-mover/workspace-not-found'
+        || code === 'session-mover/same-workspace') {
+        sweepLog(persistence, { event: 'dropped', sessionId: entry.sessionId, code })
+        continue
+      }
+      keep.push(entry)
+      sweepLog(persistence, { event: 'kept', sessionId: entry.sessionId, code, message: describe(failure) })
+      this.ctx.logger?.warn?.(`session-mover: deferred move for ${entry.sessionId} kept: ${describe(failure)}`)
     }
     await writePending(persistence, keep)
   }
@@ -340,6 +375,46 @@ async function writePending(persistence, entries) {
   const staged = `${file}.staging`
   await fs.promises.writeFile(staged, JSON.stringify(entries, null, 2))
   await fs.promises.rename(staged, file)
+}
+
+/**
+ * Poll a predicate until it holds or the timeout expires.
+ * @param {() => boolean} predicate - readiness probe.
+ * @param {number} timeoutMs - maximum wait.
+ * @returns {Promise<boolean>}
+ */
+async function pollUntil(predicate, timeoutMs) {
+  const deadline = Date.now() + timeoutMs
+  for (;;) {
+    try {
+      if (predicate()) return true
+    } catch {
+      // A throwing probe means "not ready yet".
+    }
+    if (Date.now() >= deadline) return false
+    await sleep(250)
+  }
+}
+
+/**
+ * Wait one interval.
+ * @param {number} ms - milliseconds.
+ * @returns {Promise<void>}
+ */
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+/**
+ * Temporary diagnostic trail for the startup sweep.
+ * @param {{ root: string }} persistence - session persistence backend.
+ * @param {object} event - entry to append.
+ */
+function sweepLog(persistence, event) {
+  try {
+    const file = path.join(path.dirname(pendingFile(persistence)), 'sweep.log')
+    fs.appendFileSync(file, JSON.stringify({ at: new Date().toISOString(), ...event }) + '\n')
+  } catch {
+    // Diagnostics never affect the sweep.
+  }
 }
 
 /**
