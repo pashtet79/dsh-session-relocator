@@ -63,7 +63,7 @@ class SessionMoverService extends TypertRemoteService {
     const input = request !== null && typeof request === 'object' ? request : {}
     const sessionId = typeof input.sessionId === 'string' ? input.sessionId : ''
     const targetWorkspaceId = typeof input.targetWorkspaceId === 'string' ? input.targetWorkspaceId : ''
-    return this.performMove(sessionId, targetWorkspaceId)
+    return this.performMove(sessionId, targetWorkspaceId, { deferIfLive: true })
   }
 
   /**
@@ -99,9 +99,13 @@ class SessionMoverService extends TypertRemoteService {
    * service proxy, and a private member would reject that receiver.
    * @param {string} sessionId - session to move.
    * @param {string} targetWorkspaceId - destination workspace.
-   * @returns {Promise<object>} move result.
+   * @param {{ deferIfLive?: boolean }} [options] - `deferIfLive` records the
+   *   move for the next start when the session is open in this process instead
+   *   of refusing (a live session holds its artifact open, and DSH has no API
+   *   to unload one).
+   * @returns {Promise<object>} move result (`deferred: true` when recorded).
    */
-  async performMove(sessionId, targetWorkspaceId) {
+  async performMove(sessionId, targetWorkspaceId, options = {}) {
     if (sessionId === '' || targetWorkspaceId === '') {
       throw new SessionMoverError('arguments-invalid', 'move needs a sessionId and a targetWorkspaceId')
     }
@@ -135,13 +139,29 @@ class SessionMoverService extends TypertRemoteService {
       throw new SessionMoverError('same-workspace', `session '${sessionId}' already belongs to this workspace`)
     }
 
-    // 3. Refuse a session whose writer still holds the artifact open.
+    // 3. A session whose writer still holds the artifact open cannot be
+    // relocated safely: DSH keeps every session opened in this run alive until
+    // the next start (the controller drops the agent handle), so the move is
+    // recorded and applied by the startup sweep instead.
     const sessions = this.ctx.get('sessions')
     const live = typeof sessions?.get === 'function' ? sessions.get(sessionId) : undefined
     if (live !== undefined) {
+      if (options.deferIfLive === true) {
+        await this.recordPending(sessionId, targetWorkspaceId)
+        const record = target.record
+        return {
+          sessionId,
+          deferred: true,
+          workspace: {
+            id: target.id,
+            title: typeof record.title === 'string' ? record.title : '',
+            path: targetPath,
+          },
+        }
+      }
       throw new SessionMoverError(
         'session-live',
-        `session '${sessionId}' is open in this process; close it (or restart DSH) and repeat the move`,
+        `session '${sessionId}' is open in this process; restart DSH to apply the move`,
       )
     }
 
@@ -231,6 +251,95 @@ class SessionMoverService extends TypertRemoteService {
       ...(warning === undefined ? {} : { warning }),
     }
   }
+
+  /**
+   * Record one move to apply at the next start (the session is open now).
+   * @param {string} sessionId - session to move.
+   * @param {string} targetWorkspaceId - destination workspace.
+   * @returns {Promise<void>}
+   */
+  async recordPending(sessionId, targetWorkspaceId) {
+    const persistence = this.ctx.get('sessionPersistence')
+    if (persistence === undefined || typeof persistence.root !== 'string') {
+      throw new SessionMoverError('persistence-unavailable', 'the session persistence backend is not active')
+    }
+    const entries = await readPending(persistence)
+    const next = entries.filter(entry => entry.sessionId !== sessionId)
+    next.push({ sessionId, targetWorkspaceId, at: new Date().toISOString() })
+    await writePending(persistence, next)
+  }
+
+  /**
+   * Apply moves recorded while their session was open in a previous run.
+   *
+   * Called by the startup sweep: at that point no session is live, so the
+   * ordinary relocation path runs. Entries that still cannot move (a session
+   * opened again within the sweep window, or a missing workspace the user may
+   * restore) are kept for the next start.
+   * @returns {Promise<void>}
+   */
+  async applyPending() {
+    const persistence = this.ctx.get('sessionPersistence')
+    if (persistence === undefined || typeof persistence.root !== 'string') return
+    const entries = await readPending(persistence)
+    if (entries.length === 0) return
+    const keep = []
+    for (const entry of entries) {
+      try {
+        await this.performMove(entry.sessionId, entry.targetWorkspaceId, { deferIfLive: false })
+      } catch (error) {
+        const code = typeof error?.code === 'string' ? error.code : ''
+        // Drop entries that can never apply; keep transient ones for the next start.
+        if (code === 'session-mover/session-not-found'
+          || code === 'session-mover/workspace-not-found'
+          || code === 'session-mover/same-workspace') continue
+        keep.push(entry)
+        this.ctx.logger?.warn?.(`session-mover: pending move for ${entry.sessionId} kept: ${describe(error)}`)
+      }
+    }
+    await writePending(persistence, keep)
+  }
+}
+
+/**
+ * Location of the deferred-move journal: DSH home, sibling of the sessions root.
+ * @param {{ root: string }} persistence - session persistence backend.
+ * @returns {string}
+ */
+function pendingFile(persistence) {
+  return path.join(path.dirname(persistence.root), 'session-mover', 'pending.json')
+}
+
+/**
+ * Read the deferred-move journal, tolerating a missing or damaged file.
+ * @param {{ root: string }} persistence - session persistence backend.
+ * @returns {Promise<Array<{ sessionId: string, targetWorkspaceId: string, at?: string }>>}
+ */
+async function readPending(persistence) {
+  try {
+    const parsed = JSON.parse(await fs.promises.readFile(pendingFile(persistence), 'utf8'))
+    if (!Array.isArray(parsed)) return []
+    return parsed.filter(entry => entry !== null
+      && typeof entry === 'object'
+      && typeof entry.sessionId === 'string'
+      && typeof entry.targetWorkspaceId === 'string')
+  } catch {
+    return []
+  }
+}
+
+/**
+ * Replace the deferred-move journal atomically.
+ * @param {{ root: string }} persistence - session persistence backend.
+ * @param {readonly object[]} entries - entries to keep.
+ * @returns {Promise<void>}
+ */
+async function writePending(persistence, entries) {
+  const file = pendingFile(persistence)
+  await fs.promises.mkdir(path.dirname(file), { recursive: true })
+  const staged = `${file}.staging`
+  await fs.promises.writeFile(staged, JSON.stringify(entries, null, 2))
+  await fs.promises.rename(staged, file)
 }
 
 /**
@@ -275,5 +384,9 @@ Object.defineProperty(SessionMoverService.prototype, '@deepseek-ai/dsh-typert-pr
  * @param {import('@deepseek-ai/cordis').Context} ctx - plugin context.
  */
 export function apply(ctx) {
-  new SessionMoverService(ctx)
+  const service = new SessionMoverService(ctx)
+  // Startup sweep for deferred moves: wait past the composition's own startup
+  // so the workspace registry and persistence are ready.
+  const sweep = setTimeout(() => { void service.applyPending().catch(() => {}) }, 3000)
+  ctx.effect(() => () => { clearTimeout(sweep) }, 'session-mover: deferred sweep')
 }

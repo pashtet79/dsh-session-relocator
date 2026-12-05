@@ -28,17 +28,17 @@ window.__ModuleLoader__.load({
     const DICT = {
       ru: {
         moveTo: 'Переместить в рабочую область',
-        openSession: 'Сессия открыта — переключитесь на другой чат',
         dragHint: '⣿',
         dragTitle: 'Перетащите в рабочую область',
-        failure: 'Не удалось переместить сессию. Если она открыта, закройте её (переключитесь на другой чат) и повторите.',
+        deferred: 'Сессия открыта в этом запуске — перенос выполнится после перезапуска DSH',
+        failure: 'Не удалось переместить сессию. Попробуйте ещё раз или перезапустите DSH.',
       },
       en: {
         moveTo: 'Move to workspace',
-        openSession: 'Session is open — switch to another chat',
         dragHint: '⣿',
         dragTitle: 'Drag onto a workspace',
-        failure: 'Could not move the session. If it is open, close it (switch to another chat) and try again.',
+        deferred: 'The session is open in this run — the move will apply after DSH restarts',
+        failure: 'Could not move the session. Try again, or restart DSH.',
       },
     }
 
@@ -156,7 +156,7 @@ window.__ModuleLoader__.load({
           return Array.isArray(snapshot?.items) ? snapshot.items : []
         }
 
-        /** Move one session and reject with the Host reason on failure. */
+        /** Move one session and reject with the Host reason on failure; resolves with the Host value. */
         const performMove = async (sessionId, targetWorkspaceId) => {
           const remote = endpoint()
           if (remote === undefined) throw new Error('session-mover: the Host endpoint is not mounted')
@@ -164,9 +164,12 @@ window.__ModuleLoader__.load({
           if (result === null || typeof result !== 'object' || result.ok !== true) {
             throw new Error(`session-mover: ${String(result?.error?.message ?? 'move failed')}`)
           }
+          return result.value !== null && typeof result.value === 'object' ? result.value : {}
         }
 
-        // 3. Context menu: destinations are the other workspaces.
+        // 3. Context menu: destinations are the other workspaces. An open
+        // session is accepted too — the Host records the move and applies it
+        // at the next start, and the returned `deferred` flag explains that.
         ctx.effect(() => ctx.contextMenus.register({
           id: 'session-mover.move',
           target: 'session',
@@ -174,18 +177,9 @@ window.__ModuleLoader__.load({
           observe: () => [ctx.workspaces.list],
           resolve: async target => {
             const sessionId = target.sessionId
-            const remote = endpoint()
-            if (remote === undefined) {
+            if (endpoint() === undefined) {
               return [{ id: 'move-session', label: 'Перемещение недоступно: endpoint не смонтирован', disabled: true }]
             }
-            let live = false
-            try {
-              const probe = await remote.inspect({ sessionId })
-              if (probe !== null && typeof probe === 'object' && probe.ok === true) live = probe.value?.live === true
-            } catch {
-              // The move itself still refuses an open session; keep offering.
-            }
-            if (live) return [{ id: 'move-session', label: t('openSession'), disabled: true }]
             const items = workspaces()
             const current = items.find(workspace => Array.isArray(workspace.sessionIds) && workspace.sessionIds.includes(sessionId))
             const destinations = items.filter(workspace => workspace.workspaceId !== current?.workspaceId)
@@ -197,7 +191,10 @@ window.__ModuleLoader__.load({
               children: destinations.map(workspace => ({
                 id: `move-session:${workspace.workspaceId}`,
                 label: workspace.title || workspace.path,
-                run: () => performMove(sessionId, workspace.workspaceId),
+                run: async () => {
+                  const value = await performMove(sessionId, workspace.workspaceId)
+                  if (value.deferred === true) notify(t('deferred'))
+                },
               })),
             }]
           },
@@ -224,6 +221,12 @@ window.__ModuleLoader__.load({
           publish()
         }
         const subscribe = (listener) => { listeners.add(listener); return () => listeners.delete(listener) }
+
+        /** Show one transient message in the drag overlay. */
+        const notify = (message) => {
+          patchDrag({ message })
+          setTimeout(() => { if (dragState.message === message) patchDrag({ message: null }) }, 8000)
+        }
 
         /** Window listeners for one drag gesture. */
         let release = null
@@ -284,10 +287,9 @@ window.__ModuleLoader__.load({
             const { rowWorkspaceId, sessionId: moving } = dragState
             endDrag()
             if (rowWorkspaceId === null || moving === null) return
-            performMove(moving, rowWorkspaceId).catch((error) => {
-              patchDrag({ message: `${t('failure')} (${error instanceof Error ? error.message : String(error)})` })
-              setTimeout(() => { if (dragState.message !== null) patchDrag({ message: null }) }, 8000)
-            })
+            performMove(moving, rowWorkspaceId)
+              .then((value) => { if (value.deferred === true) notify(t('deferred')) })
+              .catch((error) => { notify(`${t('failure')} (${error instanceof Error ? error.message : String(error)})`) })
           }
           const onKey = (keyEvent) => { if (keyEvent.key === 'Escape') endDrag() }
           window.addEventListener('pointermove', onMove, true)

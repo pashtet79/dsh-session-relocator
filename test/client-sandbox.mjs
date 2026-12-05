@@ -39,7 +39,7 @@ const workspaceRow = key => ({
 new Function('window', source)(window)
 const module = loaded.factory(requireStub)
 
-const state = { mounted: null, menu: null, slots: [], moved: [], live: false, fail: false }
+const state = { mounted: null, menu: null, slots: [], moved: [], live: false, fail: false, deferred: false }
 const manifest = [
   { workspaceId: 'ws-default', title: 'Default', path: 'D:/WorkspaceAI/_Default', sessionIds: ['s-target'] },
   { workspaceId: 'ws-dev', title: 'DEV', path: 'D:/WorkspaceAI/DEV', sessionIds: ['s-dev'] },
@@ -54,7 +54,7 @@ const ctx = {
         move: async request => {
           if (state.fail) return { ok: false, error: { message: 'session-mover/session-live: open' } }
           state.moved.push(request)
-          return { ok: true, value: {} }
+          return { ok: true, value: state.deferred ? { deferred: true } : {} }
         },
       }
     }
@@ -148,10 +148,16 @@ const toast = overlay.Component({})
 assert.ok(toast !== null && String(toast.children[0]).includes('Не удалось'))
 state.fail = false
 
-// An open session disables the menu entry with an explanation.
+// An open session is accepted; the Host reports the move as deferred.
 state.live = true
+state.deferred = true
 const liveActions = await state.menu.resolve({ sessionId: 's-target' })
 assert.equal(liveActions.length, 1)
-assert.equal(liveActions[0].disabled, true)
+assert.equal(liveActions[0].children.length, 2)
+await liveActions[0].children[0].run()
+const deferredToast = overlay.Component({})
+assert.ok(deferredToast !== null && String(deferredToast.children[0]).includes('перезапуска'))
+state.live = false
+state.deferred = false
 
 console.log('CLIENT SANDBOX: ALL CHECKS PASSED')
