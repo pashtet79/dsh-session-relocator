@@ -41,13 +41,7 @@
 
 ### Через Plugin Manager
 
-Из npm-реестра (рекомендуется):
-
-```
-dsh-session-relocator
-```
-
-или из GitHub-пакета:
+Из GitHub-пакета:
 
 ```
 github:pashtet79/dsh-session-relocator
@@ -59,11 +53,13 @@ github:pashtet79/dsh-session-relocator
 plugin_manager install_bundle  target = <путь к каталогу репозитория>
 ```
 
+Публикация в npm-реестр готовится; после неё установка сократится до имени пакета `dsh-session-relocator`.
+
 ### Вручную
 
 ```bash
 # в каталоге профиля (например ~/.dsh/profiles/desktop)
-pnpm add dsh-session-relocator
+pnpm add github:pashtet79/dsh-session-relocator
 ```
 
 Затем добавьте `dsh-session-relocator` в `dsh.profile.bundles` файла `package.json` профиля и перезапустите DSH. Строка патча подхватится из пакета (`dsh.bundle.patch`), клиентская половина загрузится как обычный Web-модуль.
