@@ -4,7 +4,7 @@
 
 Перенос чатов (сессий) между рабочими областями в [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) прямо из дерева сессий: пункт контекстного меню и перетаскивание.
 
-![license MIT](https://img.shields.io/badge/license-MIT-blue) ![node 22+](https://img.shields.io/badge/node-%3E%3D22-3c873a) ![dsh plugin](https://img.shields.io/badge/dsh-plugin-4d6bfe)
+![license MIT](https://img.shields.io/badge/license-MIT-blue) ![npm](https://img.shields.io/npm/v/dsh-session-relocator) ![node 22+](https://img.shields.io/badge/node-%3E%3D22-3c873a) ![dsh plugin](https://img.shields.io/badge/dsh-plugin-4d6bfe)
 
 ## Зачем
 
@@ -41,7 +41,13 @@
 
 ### Через Plugin Manager
 
-Из GitHub-пакета:
+Из npm-реестра (рекомендуется):
+
+```
+dsh-session-relocator
+```
+
+или из GitHub-пакета:
 
 ```
 github:pashtet79/dsh-session-relocator
@@ -52,8 +58,6 @@ github:pashtet79/dsh-session-relocator
 ```
 plugin_manager install_bundle  target = <путь к каталогу репозитория>
 ```
-
-Публикация в npm-реестр готовится; после неё установка сократится до имени пакета `dsh-session-relocator`.
 
 ### Вручную
 
