@@ -37,7 +37,7 @@
 
 ## Установка
 
-Требуется DSH Desktop с JSONL-персистентностью (`.dsh/sessions`, формат v4).
+Требуется DSH Desktop 0.3.0-rc.4 или новее в пределах 0.3.x (см. `engines.dsh` в `package.json`) с JSONL-персистентностью (`.dsh/sessions`, формат v4).
 
 ### Через Plugin Manager
 
@@ -68,7 +68,7 @@ pnpm add github:pashtet79/dsh-session-relocator
 
 Затем добавьте `dsh-session-relocator` в `dsh.profile.bundles` файла `package.json` профиля и перезапустите DSH. Строка патча подхватится из пакета (`dsh.bundle.patch`), клиентская половина загрузится как обычный Web-модуль.
 
-Зависимости (`@deepseek-ai/dsh-typert-protocol`, peer `@deepseek-ai/cordis`) ставятся из npm при установке.
+Зависимость `@deepseek-ai/dsh-typert-protocol` закреплена на `0.3.0-rc.4`, peer `@deepseek-ai/cordis` — на `~4.2.1`. Они ставятся из npm при установке.
 
 ## Использование
 
@@ -99,9 +99,10 @@ test/              автономные тесты
 ```bash
 node test/move-logic.mjs      # синтетический лог: переписывание заголовка, сохранность кадров
 node test/client-sandbox.mjs  # песочница клиента: меню, жест, бросок, отмена, ошибки
+node test/host-load.mjs       # реальный Cordis: загрузка сервиса и перенос через move()
 ```
 
-Оба теста должны завершаться `ALL CHECKS PASSED`.
+Все три теста должны завершаться `ALL CHECKS PASSED`.
 
 ## Лицензия
 
