@@ -4,7 +4,7 @@
  * Two entry points share one Host operation (`sessionRelocator/move`):
  *
  * 1. The Session context menu offers every other workspace as a submenu
- *    destination; an open Session explains itself instead of failing.
+ *    destination, including the Session that is currently open.
  * 2. A drag handle seat on each Session row starts a custom pointer drag and
  *    shows a floating destination bar (this bundle's own DOM), so a Session
  *    can be dragged onto a workspace without touching another plugin's rows.
@@ -30,15 +30,15 @@ window.__ModuleLoader__.load({
         moveTo: 'Переместить в рабочую область',
         dragHint: '⣿',
         dragTitle: 'Перетащите в рабочую область',
-        deferred: 'Сессия открыта в этом запуске — перенос выполнится после перезапуска DSH',
-        failure: 'Не удалось переместить сессию. Попробуйте ещё раз или перезапустите DSH.',
+        warning: 'Сессия перемещена, но не всё удалось обновить:',
+        failure: 'Не удалось переместить сессию. Попробуйте ещё раз.',
       },
       en: {
         moveTo: 'Move to workspace',
         dragHint: '⣿',
         dragTitle: 'Drag onto a workspace',
-        deferred: 'The session is open in this run — the move will apply after DSH restarts',
-        failure: 'Could not move the session. Try again, or restart DSH.',
+        warning: 'The session moved, but not everything could be updated:',
+        failure: 'Could not move the session. Try again.',
       },
     }
 
@@ -167,9 +167,9 @@ window.__ModuleLoader__.load({
           return result.value !== null && typeof result.value === 'object' ? result.value : {}
         }
 
-        // 3. Context menu: destinations are the other workspaces. An open
-        // session is accepted too — the Host records the move and applies it
-        // at the next start, and the returned `deferred` flag explains that.
+        // 3. Context menu: destinations are the other workspaces. Open
+        // sessions move immediately too; only a partial post-move warning is
+        // surfaced here.
         ctx.effect(() => ctx.contextMenus.register({
           id: 'session-relocator.move',
           target: 'session',
@@ -193,7 +193,9 @@ window.__ModuleLoader__.load({
                 label: workspace.title || workspace.path,
                 run: async () => {
                   const value = await performMove(sessionId, workspace.workspaceId)
-                  if (value.deferred === true) notify(t('deferred'))
+                  if (typeof value.warning === 'string' && value.warning !== '') {
+                    notify(`${t('warning')} ${value.warning}`)
+                  }
                 },
               })),
             }]
@@ -288,7 +290,11 @@ window.__ModuleLoader__.load({
             endDrag()
             if (rowWorkspaceId === null || moving === null) return
             performMove(moving, rowWorkspaceId)
-              .then((value) => { if (value.deferred === true) notify(t('deferred')) })
+              .then((value) => {
+                if (typeof value.warning === 'string' && value.warning !== '') {
+                  notify(`${t('warning')} ${value.warning}`)
+                }
+              })
               .catch((error) => { notify(`${t('failure')} (${error instanceof Error ? error.message : String(error)})`) })
           }
           const onKey = (keyEvent) => { if (keyEvent.key === 'Escape') endDrag() }

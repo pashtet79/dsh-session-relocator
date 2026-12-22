@@ -39,7 +39,7 @@ const workspaceRow = key => ({
 new Function('window', source)(window)
 const module = loaded.factory(requireStub)
 
-const state = { mounted: null, menu: null, slots: [], moved: [], live: false, fail: false, deferred: false }
+const state = { mounted: null, menu: null, slots: [], moved: [], live: false, fail: false, warning: false }
 const manifest = [
   { workspaceId: 'ws-default', title: 'Default', path: 'D:/WorkspaceAI/_Default', sessionIds: ['s-target'] },
   { workspaceId: 'ws-dev', title: 'DEV', path: 'D:/WorkspaceAI/DEV', sessionIds: ['s-dev'] },
@@ -54,7 +54,7 @@ const ctx = {
         move: async request => {
           if (state.fail) return { ok: false, error: { message: 'session-relocator/session-live: open' } }
           state.moved.push(request)
-          return { ok: true, value: state.deferred ? { deferred: true } : {} }
+          return { ok: true, value: state.warning ? { warning: 'projection cache unavailable' } : {} }
         },
       }
     }
@@ -148,16 +148,24 @@ const toast = overlay.Component({})
 assert.ok(toast !== null && String(toast.children[0]).includes('Не удалось'))
 state.fail = false
 
-// An open session is accepted; the Host reports the move as deferred.
+// An open session moves immediately, without a restart hint.
+handle.props.onPointerDown({ preventDefault() {}, stopPropagation() {}, clientX: 40, clientY: 200 })
+fire('keydown', { key: 'Escape' })
 state.live = true
-state.deferred = true
 const liveActions = await state.menu.resolve({ sessionId: 's-target' })
 assert.equal(liveActions.length, 1)
 assert.equal(liveActions[0].children.length, 2)
 await liveActions[0].children[0].run()
-const deferredToast = overlay.Component({})
-assert.ok(deferredToast !== null && String(deferredToast.children[0]).includes('перезапуска'))
+assert.equal(overlay.Component({}), null, 'a successful live move must not show a deferred notice')
+
+// A partial post-move warning is surfaced, and survives even though the move
+// itself succeeded.
+state.warning = true
+await liveActions[0].children[0].run()
+const warningToast = overlay.Component({})
+assert.ok(warningToast !== null && String(warningToast.children[0]).includes('не всё удалось обновить'))
+assert.ok(String(warningToast.children[0]).includes('projection cache unavailable'))
 state.live = false
-state.deferred = false
+state.warning = false
 
 console.log('CLIENT SANDBOX: ALL CHECKS PASSED')
